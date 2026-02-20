@@ -1,0 +1,157 @@
+/* ========================================
+   Qora.ai Theme Configuration File
+   ========================================
+   Change the hex codes below to globally update the app's colors.
+   Next.js and Tailwind CSS (v4) will automatically pick up these changes.
+*/
+
+:root {
+    /* 1. Core Background & Surface Colors */
+    --background: #0a0a0f;
+    --background-secondary: #111118;
+    --background-tertiary: #1a1a24;
+
+    /* 2. Text Colors */
+    --foreground: #f0f0f5;
+    --foreground-muted: #8b8b9e;
+    --foreground-subtle: #5a5a72;
+
+    /* 3. Main Brand Colors (Primary: Purple, Secondary: Blue, Accent: Cyan) */
+    --brand-primary: #7c3aed;
+    --brand-primary-light: #a78bfa;
+    --brand-secondary: #3b82f6;
+    --brand-accent: #06b6d4;
+
+    /* Brand Gradients */
+    --brand-gradient: linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-secondary) 50%, var(--brand-accent) 100%);
+    --brand-gradient-subtle: linear-gradient(135deg, rgba(124, 58, 237, 0.15) 0%, rgba(59, 130, 246, 0.15) 50%, rgba(6, 182, 212, 0.15) 100%);
+
+    /* 4. UI Borders & Cards */
+    --border: #1e1e2e;
+    --border-hover: #2e2e42;
+    --border-active: var(--brand-primary);
+
+    --card: #111118;
+    --card-hover: #1a1a24;
+
+    /* 5. Semantic / Status Colors */
+    --success: #22c55e;
+    --warning: #f59e0b;
+    --error: #ef4444;
+    --info: #3b82f6;
+
+    /* 6. Module Specific Colors (Used for Icons & Highlights across pages) */
+    --module-ads-primary: #a855f7;
+    /* purple-500 */
+    --module-social-primary: #ec4899;
+    /* pink-500 */
+    --module-blog-primary: #3b82f6;
+    /* blue-500 */
+    --module-email-primary: #22c55e;
+    /* green-500 */
+    --module-landing-primary: #8b5cf6;
+    /* violet-500 */
+    --module-rewriter-primary: #f59e0b;
+    /* amber-500 */
+    --module-calendar-primary: #06b6d4;
+    /* cyan-500 */
+    --module-compliance-primary: #ef4444;
+    /* red-500 */
+    --module-images-primary: #d946ef;
+    /* fuchsia-500 */
+
+    /* 7. Glassmorphism Settings */
+    --glass-bg: rgba(17, 17, 24, 0.8);
+    --glass-border: rgba(255, 255, 255, 0.06);
+    --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+
+    /* 8. Sizing & Units */
+    --radius: 0.75rem;
+    --radius-sm: 0.5rem;
+    --radius-lg: 1rem;
+    --radius-xl: 1.5rem;
+
+    --sidebar-width: 260px;
+    --sidebar-collapsed: 72px;
+    --header-height: 64px;
+}
+
+/* 
+   Inject Variables into Tailwind v4 
+   This allows you to use classes like bg-brand-primary or text-module-ads 
+*/
+@theme inline {
+    --color-background: var(--background);
+    --color-background-secondary: var(--background-secondary);
+    --color-background-tertiary: var(--background-tertiary);
+    --color-foreground: var(--foreground);
+    --color-foreground-muted: var(--foreground-muted);
+    --color-foreground-subtle: var(--foreground-subtle);
+
+    --color-brand-primary: var(--brand-primary);
+    --color-brand-primary-light: var(--brand-primary-light);
+    --color-brand-secondary: var(--brand-secondary);
+    --color-brand-accent: var(--brand-accent);
+
+    --color-border-color: var(--border);
+    --color-border-hover: var(--border-hover);
+    --color-border-active: var(--border-active);
+
+    --color-card: var(--card);
+    --color-card-hover: var(--card-hover);
+
+    --color-success: var(--success);
+    --color-warning: var(--warning);
+    --color-error: var(--error);
+    --color-info: var(--info);
+
+    --color-module-ads: var(--module-ads-primary);
+    --color-module-social: var(--module-social-primary);
+    --color-module-blog: var(--module-blog-primary);
+    --color-module-email: var(--module-email-primary);
+    --color-module-landing: var(--module-landing-primary);
+    --color-module-rewriter: var(--module-rewriter-primary);
+    --color-module-calendar: var(--module-calendar-primary);
+    --color-module-images: var(--module-images-primary);
+
+    /* --- Theme Mapping --- 
+       We map the hardcoded Tailwind colors used in the app to our semantic CSS variables.
+       This way, you only need to change the --brand-primary hex code at the top,
+       and all 'purple' classes will automatically reflect the new color. */
+
+    /* Primary Brand Mapping */
+    --color-purple-400: var(--brand-primary-light);
+    --color-purple-500: var(--brand-primary);
+    --color-purple-600: var(--brand-primary);
+
+    /* Secondary Brand Mapping */
+    --color-blue-400: var(--brand-secondary);
+    --color-blue-500: var(--brand-secondary);
+    --color-blue-600: var(--brand-secondary);
+    --color-sky-500: var(--brand-secondary);
+
+    /* Accent Brand Mapping */
+    --color-cyan-400: var(--brand-accent);
+    --color-cyan-500: var(--brand-accent);
+
+    /* Module Specific Color Mappings */
+    --color-pink-400: var(--module-social-primary);
+    --color-pink-500: var(--module-social-primary);
+    --color-green-400: var(--module-email-primary);
+    --color-green-500: var(--module-email-primary);
+    --color-emerald-500: var(--module-email-primary);
+    --color-emerald-600: var(--module-email-primary);
+    --color-violet-400: var(--module-landing-primary);
+    --color-violet-500: var(--module-landing-primary);
+    --color-amber-400: var(--module-rewriter-primary);
+    --color-amber-500: var(--module-rewriter-primary);
+    --color-orange-500: var(--module-rewriter-primary);
+    --color-red-400: var(--module-compliance-primary);
+    --color-red-500: var(--module-compliance-primary);
+    --color-rose-500: var(--module-compliance-primary);
+    --color-fuchsia-400: var(--module-images-primary);
+    --color-fuchsia-500: var(--module-images-primary);
+
+    --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+}

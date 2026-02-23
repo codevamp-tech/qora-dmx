@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRouter } from 'next/navigation';
-import { Zap, ArrowRight, ArrowLeft, Upload, Check, Building2, Palette, Users, FileUp, Image, Link as LinkIcon, Plus } from 'lucide-react';
+import { Zap, ArrowRight, ArrowLeft, Upload, Check, Building2, Palette, Users, FileUp, Image, Link as LinkIcon, Plus, Loader2 } from 'lucide-react';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
 import { VerticalType, BrandConfig } from '@/types';
 
@@ -39,22 +39,30 @@ export default function OnboardingPage() {
     const [targetAudience, setTargetAudience] = useState('');
     const [toneRules, setToneRules] = useState('');
     const [urlInput, setUrlInput] = useState('');
+    const [isCreating, setIsCreating] = useState(false);
+    const [createError, setCreateError] = useState<string | null>(null);
 
-    const handleComplete = () => {
-        const brand: BrandConfig = {
-            name: businessName,
-            logo: logo || undefined,
-            colors: { primary: primaryColor, secondary: '#3b82f6', accent: '#06b6d4' },
-            voice: brandVoice,
-            toneRules: toneRules.split('\n').filter(Boolean),
-            restrictedClaims: [],
-            complianceNotes: '',
-        };
-        createWorkspace({ businessName, vertical, targetAudience, brand });
-        // NOTE: In a real app, URLs added during onboarding would be saved to a temporary array 
-        // and then attached to the workspace after creation. For this demo, we'll route to the documents page
-        // if they want to add URLs immediately after, or they can just finish.
-        router.push('/');
+    const handleComplete = async () => {
+        setIsCreating(true);
+        setCreateError(null);
+        try {
+            const brand: BrandConfig = {
+                name: businessName,
+                logo: logo || undefined,
+                colors: { primary: primaryColor, secondary: '#3b82f6', accent: '#06b6d4' },
+                voice: brandVoice,
+                toneRules: toneRules.split('\n').filter(Boolean),
+                restrictedClaims: [],
+                complianceNotes: '',
+            };
+            await createWorkspace({ businessName, vertical, targetAudience, brand });
+            router.push('/');
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Failed to create workspace. Please try again.';
+            setCreateError(msg);
+        } finally {
+            setIsCreating(false);
+        }
     };
 
     // For the UI demo in onboarding, we just clear the input to simulate success
@@ -229,20 +237,32 @@ export default function OnboardingPage() {
                 )}
             </AnimatePresence>
 
+            {/* Error message */}
+            {createError && (
+                <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-sm text-red-400 text-center mt-4 px-4 py-3 rounded-xl bg-red-500/10 border border-red-500/20">
+                    ⚠️ {createError}
+                </motion.p>
+            )}
+
             {/* Navigation */}
             <div className="flex items-center justify-between mt-6">
                 <button
                     onClick={() => step > 0 ? setStep(step - 1) : router.push('/')}
-                    className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm text-[var(--foreground-muted)] hover:text-white hover:bg-white/[0.05] transition-colors"
+                    disabled={isCreating}
+                    className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm text-[var(--foreground-muted)] hover:text-white hover:bg-white/[0.05] transition-colors disabled:opacity-50"
                 >
                     <ArrowLeft className="w-4 h-4" /> {step === 0 ? 'Cancel' : 'Back'}
                 </button>
                 <button
                     onClick={() => step < 3 ? setStep(step + 1) : handleComplete()}
-                    disabled={step === 0 && !businessName.trim()}
+                    disabled={(step === 0 && !businessName.trim()) || isCreating}
                     className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 text-white text-sm font-semibold hover:from-purple-500 hover:to-blue-500 transition-all shadow-lg shadow-purple-500/25 disabled:opacity-50"
                 >
-                    {step === 3 ? 'Create Workspace' : 'Next'} <ArrowRight className="w-4 h-4" />
+                    {isCreating ? (
+                        <><Loader2 className="w-4 h-4 animate-spin" /> Creating…</>
+                    ) : (
+                        <>{step === 3 ? 'Create Workspace' : 'Next'} <ArrowRight className="w-4 h-4" /></>
+                    )}
                 </button>
             </div>
         </div>

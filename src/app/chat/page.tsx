@@ -2,14 +2,26 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { MessageSquare, Send, Sparkles, Bot, User, Database, Wrench, Save, Edit3, RotateCcw } from 'lucide-react';
+import { MessageSquare, Send, Sparkles, Bot, User, Database, Wrench, Save, Edit3, RotateCcw, BookOpen, ChevronDown } from 'lucide-react';
 import { ThinkingLoader } from '@/components/ui/ThinkingLoader';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { MarkdownRenderer } from '@/components/ui/MarkdownRenderer';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
-import { buildSystemPrompt } from '@/lib/brain/brain';
 import { ChatMessage } from '@/types';
 import { generateId } from '@/lib/utils';
+
+// Strip the [SOURCES] block from displayed text and parse the sources
+function parseResponse(raw: string): { text: string; sources: string[] } {
+    const match = raw.match(/\[SOURCES\]([\s\S]*?)\[\/SOURCES\]/);
+    if (!match) return { text: raw, sources: [] };
+    let sources: string[] = [];
+    try {
+        const parsed = JSON.parse(match[1]);
+        sources = parsed.sources ?? [];
+    } catch { /* ignore */ }
+    const text = raw.replace(/\[SOURCES\][\s\S]*?\[\/SOURCES\]/, '').trimEnd();
+    return { text, sources };
+}
 
 export default function ChatPage() {
     const { activeWorkspace } = useWorkspaceStore();
@@ -17,14 +29,15 @@ export default function ChatPage() {
         {
             id: 'welcome',
             role: 'assistant',
-            content: `👋 Welcome to Qora.ai Chat! I'm your AI marketing assistant, powered by the Central Brain.\n\nI'm connected to your workspace "${activeWorkspace?.businessName || 'default'}" and have access to your brand knowledge base.\n\nI can help you:\n• Generate ad copy, social posts, blog articles\n• Rewrite and optimize content\n• Check compliance\n• Plan content calendars\n• Answer questions about your brand\n\nWhat would you like to create today?`,
+            content: `👋 Welcome to Qora.ai Chat! I'm your AI assistant, grounded in your knowledge base.\n\nI'm connected to your workspace **"${activeWorkspace?.businessName || 'default'}"**.\n\nUpload documents or add URLs in the **Documents** page, then ask me anything about them.\n\nWhat would you like to know?`,
             timestamp: new Date(),
-            ragSources: ['Brand Configuration', 'Knowledge Base'],
+            ragSources: [],
         },
     ]);
     const [input, setInput] = useState('');
     const [isGenerating, setIsGenerating] = useState(false);
     const [isThinking, setIsThinking] = useState(false);
+    const [expandedSources, setExpandedSources] = useState<Record<string, boolean>>({});
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -43,6 +56,7 @@ export default function ChatPage() {
         };
 
         setMessages(prev => [...prev, userMessage]);
+        const sentInput = input.trim();
         setInput('');
         setIsGenerating(true);
         setIsThinking(true);
@@ -54,47 +68,60 @@ export default function ChatPage() {
             content: '',
             timestamp: new Date(),
             isStreaming: true,
-            toolsUsed: ['Central Brain', 'Module Router'],
-            ragSources: activeWorkspace?.documents.slice(0, 2).map(d => d.name) || [],
+            toolsUsed: ['File Search', 'URL Context'],
+            ragSources: [],
         };
         setMessages(prev => [...prev, assistantMessage]);
 
         try {
-            const systemPrompt = activeWorkspace ? buildSystemPrompt({
-                brandName: activeWorkspace.businessName,
-                vertical: activeWorkspace.vertical,
-                brandVoice: activeWorkspace.brand.voice,
-                targetAudience: activeWorkspace.targetAudience,
-                toneRules: activeWorkspace.brand.toneRules,
-                restrictedClaims: activeWorkspace.brand.restrictedClaims,
-                complianceNotes: activeWorkspace.brand.complianceNotes,
-            }) : '';
+            // Build history from previous messages (exclude the welcome message)
+            const history = messages
+                .filter(m => m.id !== 'welcome')
+                .map(m => ({ role: m.role, content: m.content }));
 
-            const response = await fetch('/api/ai/generate', {
+            const response = await fetch('/api/chat', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ prompt: input.trim(), systemPrompt }),
+                body: JSON.stringify({
+                    message: sentInput,
+                    workspaceId: activeWorkspace?.id,
+                    history,
+                }),
             });
+
+            if (!response.ok) {
+                const err = await response.json().catch(() => ({}));
+                throw new Error(err.error || 'Request failed');
+            }
 
             setIsThinking(false);
 
             const reader = response.body?.getReader();
             const decoder = new TextDecoder();
-            let fullText = '';
+            let rawText = '';
 
             if (reader) {
                 while (true) {
                     const { done, value } = await reader.read();
                     if (done) break;
-                    fullText += decoder.decode(value, { stream: true });
+                    rawText += decoder.decode(value, { stream: true });
+                    const { text, sources } = parseResponse(rawText);
                     setMessages(prev =>
-                        prev.map(m => m.id === assistantId ? { ...m, content: fullText } : m)
+                        prev.map(m => m.id === assistantId
+                            ? { ...m, content: text, ragSources: sources }
+                            : m
+                        )
                     );
                 }
             }
 
+            // Final parse after stream ends
+            const { text: finalText, sources: finalSources } = parseResponse(rawText);
             setMessages(prev =>
-                prev.map(m => m.id === assistantId ? { ...m, isStreaming: false } : m)
+                prev.map(m => m.id === assistantId
+                    ? { ...m, content: finalText, ragSources: finalSources, isStreaming: false }
+                    : m
+                )
             );
         } catch (error) {
             console.error(error);
@@ -108,13 +135,17 @@ export default function ChatPage() {
             setIsGenerating(false);
             setIsThinking(false);
         }
-    }, [input, isGenerating, activeWorkspace]);
+    }, [input, isGenerating, activeWorkspace, messages]);
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
         if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
             handleSend();
         }
+    };
+
+    const toggleSources = (id: string) => {
+        setExpandedSources(prev => ({ ...prev, [id]: !prev[id] }));
     };
 
     return (
@@ -127,7 +158,7 @@ export default function ChatPage() {
                 <div>
                     <h1 className="text-lg font-semibold text-white">AI Chat</h1>
                     <p className="text-xs text-[var(--foreground-muted)]">
-                        Connected to {activeWorkspace?.businessName || 'workspace'} • RAG enabled • Central Brain active
+                        {activeWorkspace?.businessName || 'Workspace'} • RAG-enabled • File Search + URL Context
                     </p>
                 </div>
             </motion.div>
@@ -149,17 +180,12 @@ export default function ChatPage() {
                             )}
 
                             <div className={`max-w-[75%] ${message.role === 'user' ? 'order-first' : ''}`}>
-                                {/* Tool/RAG badges */}
-                                {message.role === 'assistant' && (message.toolsUsed || message.ragSources) && (
+                                {/* Tool badges (only for assistant, only while generating or when tools were used) */}
+                                {message.role === 'assistant' && message.isStreaming && message.toolsUsed && (
                                     <div className="flex flex-wrap gap-1.5 mb-2">
-                                        {message.toolsUsed?.map(tool => (
+                                        {message.toolsUsed.map(tool => (
                                             <span key={tool} className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-500/10 border border-purple-500/20 text-[10px] text-purple-400">
                                                 <Wrench className="w-2.5 h-2.5" /> {tool}
-                                            </span>
-                                        ))}
-                                        {message.ragSources?.map(src => (
-                                            <span key={src} className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-500/10 border border-blue-500/20 text-[10px] text-blue-400">
-                                                <Database className="w-2.5 h-2.5" /> {src}
                                             </span>
                                         ))}
                                     </div>
@@ -181,16 +207,50 @@ export default function ChatPage() {
                                     )}
                                 </div>
 
-                                {/* Actions */}
+                                {/* Sources + Actions row */}
                                 {message.role === 'assistant' && message.content && !message.isStreaming && (
-                                    <div className="flex items-center gap-2 mt-2">
-                                        <CopyButton text={message.content} label="Copy" />
-                                        <button className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] text-[var(--foreground-subtle)] hover:text-white hover:bg-white/[0.05] transition-colors">
-                                            <Save className="w-3 h-3" /> Save
-                                        </button>
-                                        <button className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] text-[var(--foreground-subtle)] hover:text-white hover:bg-white/[0.05] transition-colors">
-                                            <Edit3 className="w-3 h-3" /> Edit
-                                        </button>
+                                    <div className="flex flex-col gap-1.5 mt-2">
+                                        {/* Source citations */}
+                                        {message.ragSources && message.ragSources.length > 0 && (
+                                            <div>
+                                                <button
+                                                    onClick={() => toggleSources(message.id)}
+                                                    className="flex items-center gap-1.5 px-2 py-1 rounded-lg text-[10px] text-blue-400 hover:bg-blue-500/10 transition-colors"
+                                                >
+                                                    <BookOpen className="w-3 h-3" />
+                                                    {message.ragSources.length} source{message.ragSources.length > 1 ? 's' : ''} used
+                                                    <ChevronDown className={`w-3 h-3 transition-transform ${expandedSources[message.id] ? 'rotate-180' : ''}`} />
+                                                </button>
+                                                <AnimatePresence>
+                                                    {expandedSources[message.id] && (
+                                                        <motion.div
+                                                            initial={{ opacity: 0, height: 0 }}
+                                                            animate={{ opacity: 1, height: 'auto' }}
+                                                            exit={{ opacity: 0, height: 0 }}
+                                                            className="flex flex-wrap gap-1.5 mt-1 pl-1"
+                                                        >
+                                                            {message.ragSources.map(src => (
+                                                                <span key={src} className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-500/10 border border-blue-500/20 text-[10px] text-blue-400 max-w-[260px] truncate">
+                                                                    <Database className="w-2.5 h-2.5 flex-shrink-0" />
+                                                                    <span className="truncate">{src}</span>
+                                                                </span>
+                                                            ))}
+                                                        </motion.div>
+                                                    )}
+                                                </AnimatePresence>
+                                            </div>
+                                        )}
+
+                                        {/* Action buttons */}
+                                        <div className="flex items-center gap-2">
+                                            <CopyButton text={message.content} label="Copy" />
+                                            <button className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] text-[var(--foreground-subtle)] hover:text-white hover:bg-white/[0.05] transition-colors">
+                                                <Save className="w-3 h-3" /> Save
+                                            </button>
+                                            <button className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] text-[var(--foreground-subtle)] hover:text-white hover:bg-white/[0.05] transition-colors">
+                                                <Edit3 className="w-3 h-3" /> Edit
+                                            </button>
+                                        </div>
                                     </div>
                                 )}
                             </div>
@@ -209,7 +269,7 @@ export default function ChatPage() {
                         <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-purple-500/20 to-blue-500/20 flex items-center justify-center flex-shrink-0">
                             <Sparkles className="w-4 h-4 text-purple-400" />
                         </div>
-                        <ThinkingLoader text="Central Brain is processing" />
+                        <ThinkingLoader text="Searching knowledge base" />
                     </motion.div>
                 )}
 
@@ -225,7 +285,7 @@ export default function ChatPage() {
                             value={input}
                             onChange={(e) => setInput(e.target.value)}
                             onKeyDown={handleKeyDown}
-                            placeholder="Ask anything about your marketing..."
+                            placeholder="Ask anything about your knowledge base…"
                             rows={1}
                             className="w-full bg-[var(--card)] border border-white/[0.08] rounded-xl px-4 py-3 pr-12 text-sm text-white placeholder:text-[var(--foreground-subtle)] focus:outline-none focus:border-purple-500/50 resize-none max-h-32"
                             style={{ minHeight: '48px' }}
@@ -240,7 +300,7 @@ export default function ChatPage() {
                     </button>
                 </div>
                 <p className="text-[10px] text-[var(--foreground-subtle)] mt-2 text-center">
-                    Powered by Central Brain • RAG-enabled • Brand-aware
+                    Powered by Gemini 2.5 Flash • File Search + URL Context • Knowledge-grounded
                 </p>
             </div>
         </div>

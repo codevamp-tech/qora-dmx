@@ -2,7 +2,7 @@
 
 import { useState, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FolderOpen, Upload, Search, Trash2, RefreshCw, Tag, FileText, File, ChevronRight, Link as LinkIcon, Plus } from 'lucide-react';
+import { FolderOpen, Upload, Search, Trash2, RefreshCw, FileText, File, ChevronRight, Link as LinkIcon, Plus, Loader2 } from 'lucide-react';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
 import { formatFileSize } from '@/lib/utils';
 import { DocumentCategory, KnowledgeDocument } from '@/types';
@@ -23,12 +23,21 @@ const statusIndicator: Record<string, string> = {
     error: 'bg-red-500',
 };
 
+const statusLabel: Record<string, string> = {
+    uploading: 'Uploading…',
+    processing: 'Indexing…',
+    indexed: 'Indexed',
+    error: 'Error',
+};
+
 export default function DocumentsPage() {
-    const { activeWorkspace, addDocument, removeDocument } = useWorkspaceStore();
+    const { activeWorkspace, addLocalDocument, removeLocalDocument, removeDocument } = useWorkspaceStore();
     const [searchQuery, setSearchQuery] = useState('');
     const [filterCategory, setFilterCategory] = useState<DocumentCategory | 'all'>('all');
     const [isDragging, setIsDragging] = useState(false);
     const [urlInput, setUrlInput] = useState('');
+    const [isAddingUrl, setIsAddingUrl] = useState(false);
+    const [uploadingFiles, setUploadingFiles] = useState<Set<string>>(new Set());
 
     const documents = activeWorkspace?.documents || [];
     const filteredDocs = documents.filter(doc => {
@@ -41,42 +50,56 @@ export default function DocumentsPage() {
         if (!activeWorkspace) return;
 
         for (const file of files) {
-            // Optimistically add document in uploading state
-            const tempId = Math.random().toString(36).substring(7);
-            const docData = {
-                id: tempId, // Temporary ID for optimistic UI
+            const tempId = `uploading-${Math.random().toString(36).substring(7)}`;
+            setUploadingFiles(prev => new Set(prev).add(tempId));
+
+            // Optimistically add the document in "processing" state
+            addLocalDocument(activeWorkspace.id, {
+                id: tempId,
                 name: file.name,
                 type: file.type,
                 size: file.size,
-                category: 'general' as DocumentCategory,
-                tags: ['uploading']
-            };
+                url: undefined,
+                category: 'general',
+                tags: [`tempId:${tempId}`],
+                status: 'uploading',
+                uploadedAt: new Date(),
+            });
 
-            // We'll let the user see it by using addDocument, but we'll manage status via a wrapper
-            // Actually, we should upload it first, then add it to store when we have the URI.
             try {
                 const formData = new FormData();
                 formData.append('file', file);
+                formData.append('workspaceId', activeWorkspace.id);
 
                 const response = await fetch('/api/documents/upload', {
                     method: 'POST',
                     body: formData,
                 });
 
-                if (!response.ok) throw new Error('Upload failed');
+                if (!response.ok) {
+                    const err = await response.json().catch(() => ({}));
+                    throw new Error(err.error || 'Upload failed');
+                }
+
                 const data = await response.json();
 
-                // Save to store with Google File info. We tuck the googleFileId into tags.
-                addDocument(activeWorkspace.id, {
-                    name: file.name,
-                    type: file.type,
-                    size: file.size,
-                    url: data.googleFileUri,
-                    category: 'general',
-                    tags: [`googleFileId:${data.googleFileId}`]
-                });
+                // Replace optimistic record with the real one from DB
+                removeLocalDocument(activeWorkspace.id, tempId);
+                if (data.document) {
+                    addLocalDocument(activeWorkspace.id, {
+                        ...data.document,
+                        uploadedAt: new Date(data.document.uploaded_at),
+                    });
+                }
             } catch (error) {
+                removeLocalDocument(activeWorkspace.id, tempId);
                 console.error(`Error uploading ${file.name}:`, error);
+            } finally {
+                setUploadingFiles(prev => {
+                    const next = new Set(prev);
+                    next.delete(tempId);
+                    return next;
+                });
             }
         }
     };
@@ -85,34 +108,56 @@ export default function DocumentsPage() {
         e.preventDefault(); setIsDragging(false);
         const files = Array.from(e.dataTransfer.files);
         handleFileUpload(files);
-    }, [activeWorkspace, addDocument]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [activeWorkspace, addLocalDocument, removeLocalDocument]);
 
     const handleFileInput = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
         if (!e.target.files) return;
         const files = Array.from(e.target.files);
         handleFileUpload(files);
-    }, [activeWorkspace, addDocument]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [activeWorkspace, addLocalDocument, removeLocalDocument]);
 
-    const handleAddUrl = useCallback(() => {
-        if (!activeWorkspace || !urlInput.trim()) return;
+    const handleAddUrl = useCallback(async () => {
+        if (!activeWorkspace || !urlInput.trim() || isAddingUrl) return;
 
         // Basic URL validation
         try {
-            const url = new URL(urlInput.trim());
-            addDocument(activeWorkspace.id, {
-                name: url.hostname + url.pathname,
-                type: 'url',
-                size: 0,
-                url: url.href,
-                category: 'general',
-                tags: []
-            });
-            setUrlInput('');
-        } catch (e) {
-            // Handle invalid URL (could add a toast here)
-            console.error("Invalid URL");
+            const parsed = new URL(urlInput.trim());
+            if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('bad protocol');
+        } catch {
+            return; // Invalid URL — silently ignore (could add a toast)
         }
-    }, [activeWorkspace, urlInput, addDocument]);
+
+        setIsAddingUrl(true);
+
+        try {
+            const response = await fetch('/api/documents/add-url', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url: urlInput.trim(), workspaceId: activeWorkspace.id }),
+            });
+
+            if (!response.ok) throw new Error('Failed to add URL');
+
+            const data = await response.json();
+
+            // Add the returned document into local store
+            if (data.document) {
+                addLocalDocument(activeWorkspace.id, {
+                    ...data.document,
+                    uploadedAt: new Date(data.document.uploaded_at),
+                });
+            }
+
+            setUrlInput('');
+        } catch (error) {
+            console.error('Error adding URL:', error);
+        } finally {
+            setIsAddingUrl(false);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [activeWorkspace, urlInput, isAddingUrl, addLocalDocument]);
 
     return (
         <div className="max-w-6xl space-y-6">
@@ -121,7 +166,7 @@ export default function DocumentsPage() {
                     <FolderOpen className="w-4 h-4" /><span>Manage</span><ChevronRight className="w-3 h-3" /><span className="text-white">Documents</span>
                 </div>
                 <h1 className="text-2xl font-bold text-white">Knowledge Base</h1>
-                <p className="text-sm text-[var(--foreground-muted)]">Upload and manage documents for RAG-powered AI generation</p>
+                <p className="text-sm text-[var(--foreground-muted)]">Upload files or add URLs — powered by Google File Search & URL Context</p>
             </motion.div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -136,7 +181,7 @@ export default function DocumentsPage() {
                 >
                     <Upload className="w-8 h-8 text-[var(--foreground-subtle)] mx-auto mb-2" />
                     <p className="text-sm text-[var(--foreground-muted)]">Drop files or click to upload</p>
-                    <p className="text-xs text-[var(--foreground-subtle)] mt-1">PDF, DOCX, TXT — up to 50MB</p>
+                    <p className="text-xs text-[var(--foreground-subtle)] mt-1">PDF, DOCX, TXT — indexed via Gemini File Search</p>
                     <input id="file-input" type="file" multiple accept=".pdf,.docx,.txt,.doc" className="hidden" onChange={handleFileInput} />
                 </motion.div>
 
@@ -149,7 +194,7 @@ export default function DocumentsPage() {
                         <LinkIcon className="w-5 h-5 text-purple-400" />
                         <h3 className="text-sm font-medium text-white">Add Website URL</h3>
                     </div>
-                    <p className="text-xs text-[var(--foreground-muted)] mb-2">Extract content directly from a website to use as brand knowledge.</p>
+                    <p className="text-xs text-[var(--foreground-muted)] mb-2">Gemini fetches and reads the page live at query time via URL Context.</p>
                     <div className="flex gap-2">
                         <input
                             type="url"
@@ -157,14 +202,15 @@ export default function DocumentsPage() {
                             onChange={(e) => setUrlInput(e.target.value)}
                             onKeyDown={(e) => e.key === 'Enter' && handleAddUrl()}
                             placeholder="https://example.com"
-                            className="flex-1 bg-[var(--card)] border border-white/[0.06] rounded-xl px-4 py-2 text-sm text-white placeholder:text-[var(--foreground-subtle)] focus:outline-none focus:border-purple-500/50"
+                            disabled={isAddingUrl}
+                            className="flex-1 bg-[var(--card)] border border-white/[0.06] rounded-xl px-4 py-2 text-sm text-white placeholder:text-[var(--foreground-subtle)] focus:outline-none focus:border-purple-500/50 disabled:opacity-50"
                         />
                         <button
                             onClick={handleAddUrl}
-                            disabled={!urlInput.trim()}
+                            disabled={!urlInput.trim() || isAddingUrl}
                             className="w-10 h-10 rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 text-white flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed hover:from-purple-500 hover:to-blue-500 transition-all flex-shrink-0"
                         >
-                            <Plus className="w-4 h-4" />
+                            {isAddingUrl ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
                         </button>
                     </div>
                 </motion.div>
@@ -189,7 +235,8 @@ export default function DocumentsPage() {
                 {filteredDocs.length === 0 ? (
                     <div className="flex flex-col items-center py-12 text-center">
                         <FileText className="w-12 h-12 text-[var(--foreground-subtle)] mb-3" />
-                        <p className="text-sm text-[var(--foreground-muted)]">No documents found</p>
+                        <p className="text-sm text-[var(--foreground-muted)]">No documents yet</p>
+                        <p className="text-xs text-[var(--foreground-subtle)] mt-1">Upload a file or add a URL above to start building your knowledge base</p>
                     </div>
                 ) : (
                     <AnimatePresence>
@@ -212,7 +259,9 @@ export default function DocumentsPage() {
                                 <div className="flex-1 min-w-0">
                                     <p className="text-sm font-medium text-white truncate">{doc.name}</p>
                                     <div className="flex items-center gap-3 mt-1">
-                                        <span className="text-xs text-[var(--foreground-subtle)]">{doc.type === 'url' ? 'URL' : formatFileSize(doc.size)}</span>
+                                        <span className="text-xs text-[var(--foreground-subtle)]">
+                                            {doc.type === 'url' ? 'URL Context' : formatFileSize(doc.size)}
+                                        </span>
                                         <span className="text-xs text-[var(--foreground-subtle)]">{format(new Date(doc.uploadedAt), 'MMM d, yyyy')}</span>
                                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium border ${categories.find(c => c.id === doc.category)?.color || ''}`}>
                                             {doc.category}
@@ -221,8 +270,8 @@ export default function DocumentsPage() {
                                 </div>
                                 <div className="flex items-center gap-2">
                                     <div className="flex items-center gap-1.5">
-                                        <div className={`w-2 h-2 rounded-full ${statusIndicator[doc.status]}`} />
-                                        <span className="text-xs text-[var(--foreground-muted)] capitalize">{doc.status}</span>
+                                        <div className={`w-2 h-2 rounded-full ${statusIndicator[doc.status] ?? 'bg-gray-500'}`} />
+                                        <span className="text-xs text-[var(--foreground-muted)] capitalize">{statusLabel[doc.status] ?? doc.status}</span>
                                     </div>
                                     <button className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--foreground-subtle)] hover:text-blue-400 hover:bg-blue-500/10 transition-colors" title="Re-index">
                                         <RefreshCw className="w-4 h-4" />

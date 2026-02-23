@@ -17,11 +17,13 @@ interface WorkspaceState {
         vertical: VerticalType;
         targetAudience: string;
         brand: BrandConfig;
-    }) => Workspace;
+    }) => Promise<Workspace>;
     updateWorkspace: (id: string, updates: Partial<Workspace>) => void;
     deleteWorkspace: (id: string) => void;
     addDocument: (workspaceId: string, doc: Omit<KnowledgeDocument, 'id' | 'uploadedAt' | 'status'>) => void;
     removeDocument: (workspaceId: string, docId: string) => void;
+    addLocalDocument: (workspaceId: string, doc: KnowledgeDocument) => void;
+    removeLocalDocument: (workspaceId: string, docId: string) => void;
     setOnboarding: (value: boolean) => void;
 }
 
@@ -92,38 +94,41 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
     setActiveWorkspace: (workspace) => set({ activeWorkspace: workspace }),
 
-    createWorkspace: (data) => {
+    createWorkspace: async (data) => {
         const newWorkspace: Workspace = {
-            id: generateId(),
+            id: crypto.randomUUID(),
             ...data,
             documents: [],
             createdAt: new Date(),
             updatedAt: new Date(),
         };
 
-        // Optimistic UI Update
-        set((state) => ({
-            workspaces: [...state.workspaces, newWorkspace],
-            activeWorkspace: newWorkspace,
-            isOnboarding: false,
-        }));
-
-        // Background sync to Supabase
-        supabase.from('workspaces').insert({
+        // Persist to Supabase first — throw on error so callers can handle it
+        const { error } = await supabase.from('workspaces').insert({
             id: newWorkspace.id,
             business_name: newWorkspace.businessName,
             vertical: newWorkspace.vertical,
             target_audience: newWorkspace.targetAudience,
             brand_name: newWorkspace.brand.name,
             brand_colors: newWorkspace.brand.colors,
-            brand_voice: newWorkspace.brand.voice,
+            brand_voice: newWorkspace.brand.voice || '',
             brand_tone_rules: newWorkspace.brand.toneRules,
             brand_restricted_claims: newWorkspace.brand.restrictedClaims,
-            brand_compliance_notes: newWorkspace.brand.complianceNotes,
+            brand_compliance_notes: newWorkspace.brand.complianceNotes || '',
             brand_logo: newWorkspace.brand.logo,
-        }).then(({ error }) => {
-            if (error) console.error('Failed to create workspace on Supabase:', error);
         });
+
+        if (error) {
+            console.error('Failed to create workspace in Supabase:', error);
+            throw new Error(error.message);
+        }
+
+        // Update local store after successful DB insert
+        set((state) => ({
+            workspaces: [...state.workspaces, newWorkspace],
+            activeWorkspace: newWorkspace,
+            isOnboarding: false,
+        }));
 
         return newWorkspace;
     },
@@ -179,7 +184,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     addDocument: (workspaceId, doc) => {
         const newDoc: KnowledgeDocument = {
             ...doc,
-            id: generateId(),
+            id: crypto.randomUUID(),
             status: 'processing',
             uploadedAt: new Date(),
         };
@@ -242,6 +247,28 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
         supabase.from('documents').delete().eq('id', docId).then(({ error }) => {
             if (error) console.error('Failed to delete doc from Supabase:', error);
+        });
+    },
+
+    addLocalDocument: (workspaceId, doc) => {
+        set((state) => {
+            const workspace = state.workspaces.find((w) => w.id === workspaceId);
+            if (workspace) {
+                get().updateWorkspace(workspaceId, { documents: [...workspace.documents, doc] });
+            }
+            return {};
+        });
+    },
+
+    removeLocalDocument: (workspaceId, docId) => {
+        set((state) => {
+            const workspace = state.workspaces.find((w) => w.id === workspaceId);
+            if (workspace) {
+                get().updateWorkspace(workspaceId, {
+                    documents: workspace.documents.filter((d) => d.id !== docId),
+                });
+            }
+            return {};
         });
     },
 

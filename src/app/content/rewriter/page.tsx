@@ -2,45 +2,198 @@
 
 import { useState, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { RefreshCw, ChevronRight, Sparkles, Wand2, RotateCcw, ArrowDown, ArrowUp, Zap, Feather, Award, Scissors } from 'lucide-react';
+import { RefreshCw, ChevronRight, Sparkles, Wand2, RotateCcw, ArrowDown, ArrowUp, Zap, Feather, Award, Scissors, Bold, Italic, Strikethrough, Code, Heading1, Heading2, List, ListOrdered, Quote, Minus, Undo, Redo } from 'lucide-react';
 import { ThinkingLoader } from '@/components/ui/ThinkingLoader';
 import { CopyButton } from '@/components/ui/CopyButton';
-import { MarkdownRenderer } from '@/components/ui/MarkdownRenderer';
 import { ExportMenu } from '@/components/ui/ExportMenu';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
+import { buildSystemPrompt } from '@/lib/brain/brain';
+
+import { useEditor, EditorContent } from '@tiptap/react';
+import StarterKit from '@tiptap/starter-kit';
+import { marked } from 'marked';
+import { SaveDraftButton } from '@/components/ui/SaveDraftButton';
+import { useSearchParams } from 'next/navigation';
+import { useEffect } from 'react';
 
 const transformations = [
-    { id: 'shorten', name: 'Shorten', icon: Scissors, desc: 'Make it concise' },
-    { id: 'expand', name: 'Expand', icon: ArrowUp, desc: 'Add more detail' },
-    { id: 'simplify', name: 'Simplify', icon: ArrowDown, desc: 'Simpler language' },
-    { id: 'persuasive', name: 'Persuasive', icon: Zap, desc: 'Make it sell' },
-    { id: 'formal', name: 'Formal', icon: Award, desc: 'Professional tone' },
-    { id: 'remove_fluff', name: 'Remove Fluff', icon: Feather, desc: 'Cut unnecessary words' },
+    { id: 'shorten', name: 'Shorten', icon: Scissors, desc: 'more concise' },
+    { id: 'expand', name: 'Expand', icon: ArrowUp, desc: 'expanded with more detail' },
+    { id: 'simplify', name: 'Simplify', icon: ArrowDown, desc: 'simpler and easier to read' },
+    { id: 'persuasive', name: 'Persuasive', icon: Zap, desc: 'more persuasive and compelling' },
+    { id: 'formal', name: 'Formal', icon: Award, desc: 'more formal and professional' },
+    { id: 'remove_fluff', name: 'Remove Fluff', icon: Feather, desc: 'direct, removing unnecessary fluff' },
 ];
 
+const MenuBar = ({ editor }: { editor: any }) => {
+    if (!editor) {
+        return null;
+    }
+
+    return (
+        <div className="flex flex-wrap gap-2 p-3 border-b border-white/[0.1] bg-white/[0.03] rounded-t-xl">
+            <button onClick={() => editor.chain().focus().undo().run()} disabled={!editor.can().undo()} className="p-2 rounded hover:bg-white/[0.1] transition-colors text-[var(--foreground-muted)] disabled:opacity-30"><Undo className="w-4 h-4" /></button>
+            <button onClick={() => editor.chain().focus().redo().run()} disabled={!editor.can().redo()} className="p-2 rounded hover:bg-white/[0.1] transition-colors text-[var(--foreground-muted)] disabled:opacity-30"><Redo className="w-4 h-4" /></button>
+            <div className="w-px h-6 bg-white/[0.1] mx-1 self-center" />
+            <button onClick={() => editor.chain().focus().toggleBold().run()} disabled={!editor.can().chain().focus().toggleBold().run()} className={`p-2 rounded hover:bg-white/[0.1] transition-colors ${editor.isActive('bold') ? 'bg-white/[0.15] text-white' : 'text-[var(--foreground-muted)]'}`}><Bold className="w-4 h-4" /></button>
+            <button onClick={() => editor.chain().focus().toggleItalic().run()} disabled={!editor.can().chain().focus().toggleItalic().run()} className={`p-2 rounded hover:bg-white/[0.1] transition-colors ${editor.isActive('italic') ? 'bg-white/[0.15] text-white' : 'text-[var(--foreground-muted)]'}`}><Italic className="w-4 h-4" /></button>
+            <button onClick={() => editor.chain().focus().toggleStrike().run()} disabled={!editor.can().chain().focus().toggleStrike().run()} className={`p-2 rounded hover:bg-white/[0.1] transition-colors ${editor.isActive('strike') ? 'bg-white/[0.15] text-white' : 'text-[var(--foreground-muted)]'}`}><Strikethrough className="w-4 h-4" /></button>
+            <button onClick={() => editor.chain().focus().toggleCode().run()} disabled={!editor.can().chain().focus().toggleCode().run()} className={`p-2 rounded hover:bg-white/[0.1] transition-colors ${editor.isActive('code') ? 'bg-white/[0.15] text-white' : 'text-[var(--foreground-muted)]'}`}><Code className="w-4 h-4" /></button>
+            <div className="w-px h-6 bg-white/[0.1] mx-1 self-center" />
+            <button onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} className={`p-2 rounded hover:bg-white/[0.1] transition-colors ${editor.isActive('heading', { level: 1 }) ? 'bg-white/[0.15] text-white' : 'text-[var(--foreground-muted)]'}`}><Heading1 className="w-4 h-4" /></button>
+            <button onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} className={`p-2 rounded hover:bg-white/[0.1] transition-colors ${editor.isActive('heading', { level: 2 }) ? 'bg-white/[0.15] text-white' : 'text-[var(--foreground-muted)]'}`}><Heading2 className="w-4 h-4" /></button>
+            <div className="w-px h-6 bg-white/[0.1] mx-1 self-center" />
+            <button onClick={() => editor.chain().focus().toggleBulletList().run()} className={`p-2 rounded hover:bg-white/[0.1] transition-colors ${editor.isActive('bulletList') ? 'bg-white/[0.15] text-white' : 'text-[var(--foreground-muted)]'}`}><List className="w-4 h-4" /></button>
+            <button onClick={() => editor.chain().focus().toggleOrderedList().run()} className={`p-2 rounded hover:bg-white/[0.1] transition-colors ${editor.isActive('orderedList') ? 'bg-white/[0.15] text-white' : 'text-[var(--foreground-muted)]'}`}><ListOrdered className="w-4 h-4" /></button>
+            <button onClick={() => editor.chain().focus().toggleBlockquote().run()} className={`p-2 rounded hover:bg-white/[0.1] transition-colors ${editor.isActive('blockquote') ? 'bg-white/[0.15] text-white' : 'text-[var(--foreground-muted)]'}`}><Quote className="w-4 h-4" /></button>
+            <button onClick={() => editor.chain().focus().setHorizontalRule().run()} className={`p-2 rounded hover:bg-white/[0.1] transition-colors text-[var(--foreground-muted)]`}><Minus className="w-4 h-4" /></button>
+        </div>
+    )
+}
+
 export default function RewriterPage() {
+    const { activeWorkspace } = useWorkspaceStore();
     const [transformation, setTransformation] = useState('shorten');
     const [inputText, setInputText] = useState('');
     const [isGenerating, setIsGenerating] = useState(false);
     const [isThinking, setIsThinking] = useState(false);
-    const [generatedContent, setGeneratedContent] = useState('');
+
+    // Editor integration
+    const [generatedMarkdownText, setGeneratedMarkdownText] = useState('');
+    const [hasContent, setHasContent] = useState(false);
+
+    // Magic Edit State
+    const [showMagicEdit, setShowMagicEdit] = useState(false);
+    const [magicPrompt, setMagicPrompt] = useState('');
+    const [isRegenerating, setIsRegenerating] = useState(false);
+
+    const searchParams = useSearchParams();
+    const draftId = searchParams.get('draftId');
+
     const contentRef = useRef<HTMLDivElement>(null);
 
-    const handleGenerate = useCallback(async () => {
-        if (!inputText.trim()) return;
-        setIsGenerating(true); setIsThinking(true); setGeneratedContent('');
+    const editor = useEditor({
+        immediatelyRender: false,
+        extensions: [
+            StarterKit,
+        ],
+        content: '',
+        onUpdate: ({ editor }) => {
+            // content sync
+        },
+        editorProps: {
+            attributes: {
+                class: 'prose-custom focus:outline-none min-h-[300px] text-white w-full',
+            },
+        },
+    });
+
+    useEffect(() => {
+        if (draftId && activeWorkspace && editor && !hasContent) {
+            const loadDraft = async () => {
+                try {
+                    const res = await fetch(`/api/drafts/${draftId}`);
+                    if (res.ok) {
+                        const data = await res.json();
+                        if (data.success && data.draft) {
+                            setInputText(data.draft.title.replace('Rewrite: ', ''));
+                            editor.commands.setContent(data.draft.content);
+                            setHasContent(true);
+                            setGeneratedMarkdownText(data.draft.content);
+                        }
+                    }
+                } catch (err) {
+                    console.error('Failed to load draft:', err);
+                }
+            };
+            loadDraft();
+        }
+    }, [draftId, activeWorkspace, editor, hasContent]);
+
+    const handleGenerate = useCallback(async (isMagicEdit: boolean = false) => {
+        if (!isMagicEdit && !inputText.trim()) return;
+
+        if (isMagicEdit) {
+            setIsRegenerating(true);
+        } else {
+            setIsGenerating(true);
+            setHasContent(false);
+            setGeneratedMarkdownText('');
+            editor?.commands.setContent('');
+            setShowMagicEdit(false);
+            setMagicPrompt('');
+        }
+
+        setIsThinking(true);
+
         try {
+            const systemPrompt = activeWorkspace ? buildSystemPrompt({
+                brandName: activeWorkspace.businessName,
+                vertical: activeWorkspace.vertical,
+                brandVoice: activeWorkspace.brand.voice,
+                targetAudience: activeWorkspace.targetAudience,
+                toneRules: activeWorkspace.brand.toneRules,
+                restrictedClaims: activeWorkspace.brand.restrictedClaims,
+                complianceNotes: activeWorkspace.brand.complianceNotes,
+            }) : '';
+
             const selectedTransform = transformations.find(t => t.id === transformation);
-            const prompt = `Rewrite the following content to ${selectedTransform?.desc || transformation}.\n\nOriginal:\n${inputText}\n\nProvide the rewritten version only.`;
-            const response = await fetch('/api/ai/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt, workspaceId: activeWorkspace?.id }) });
+
+            // If it's a magic edit, pass the previous output in history
+            const history = isMagicEdit ? [
+                { role: 'user', content: `Please rewrite the following content to be more ${selectedTransform?.desc || transformation}.\n\nOriginal Text:\n"${inputText}"` },
+                { role: 'model', content: editor ? editor.getHTML() : generatedMarkdownText },
+                { role: 'user', content: `Please regenerate the content with the following changes: ${magicPrompt}` }
+            ] : [];
+
+            const response = await fetch('/api/content/rewrite', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    topic: isMagicEdit ? magicPrompt : undefined,
+                    originalText: isMagicEdit ? undefined : inputText,
+                    transformation: selectedTransform?.desc || transformation,
+                    systemPrompt,
+                    workspaceId: activeWorkspace?.id,
+                    workspaceData: activeWorkspace,
+                    history
+                }),
+            });
+
             setIsThinking(false);
-            const reader = response.body?.getReader(); const decoder = new TextDecoder(); let fullText = '';
-            if (reader) { while (true) { const { done, value } = await reader.read(); if (done) break; fullText += decoder.decode(value, { stream: true }); setGeneratedContent(fullText); } }
-        } catch (error) { console.error(error); } finally { setIsGenerating(false); setIsThinking(false); }
-    }, [inputText, transformation]);
+            setHasContent(true);
+
+            const reader = response.body?.getReader();
+            const decoder = new TextDecoder();
+            let fullText = '';
+
+            if (reader) {
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    const chunkText = decoder.decode(value, { stream: true });
+                    fullText += chunkText;
+
+                    const htmlChunk = await marked.parse(fullText);
+                    editor?.commands.setContent(htmlChunk);
+                }
+            }
+
+            setGeneratedMarkdownText(fullText);
+
+        } catch (error) {
+            console.error('Generation error:', error);
+        } finally {
+            setIsGenerating(false);
+            setIsRegenerating(false);
+            setIsThinking(false);
+        }
+    }, [inputText, transformation, activeWorkspace, magicPrompt, editor, generatedMarkdownText]);
 
     return (
         <div className="max-w-6xl space-y-6">
+            <style>{`.prose-custom h1 { font-size: 2em; font-weight: 700; margin-bottom: 0.5em; margin-top: 1em; color: #fff; line-height: 1.2; } .prose-custom h2 { font-size: 1.5em; font-weight: 600; margin-bottom: 0.5em; margin-top: 1em; color: #e2e8f0; line-height: 1.3; } .prose-custom h3 { font-size: 1.25em; font-weight: 600; margin-bottom: 0.5em; margin-top: 1em; color: #cbd5e1; } .prose-custom p { margin-bottom: 1em; line-height: 1.7; color: #cbd5e1; } .prose-custom ul { list-style-type: disc; padding-left: 1.5em; margin-bottom: 1em; color: #cbd5e1; } .prose-custom ol { list-style-type: decimal; padding-left: 1.5em; margin-bottom: 1em; color: #cbd5e1; } .prose-custom li { margin-bottom: 0.5em; } .prose-custom strong { font-weight: 600; color: #fff; } .prose-custom blockquote { border-left: 3px solid #4a5568; padding-left: 1em; font-style: italic; color: #94a3b8; margin-bottom: 1em; }`}</style>
+
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-1">
                 <div className="flex items-center gap-2 text-sm text-[var(--foreground-muted)]">
                     <RefreshCw className="w-4 h-4" /><span>Content Suite</span><ChevronRight className="w-3 h-3" /><span className="text-white">Content Rewriter</span>
@@ -62,37 +215,114 @@ export default function RewriterPage() {
                 {/* Input */}
                 <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} className="space-y-4">
                     <h3 className="text-sm font-semibold text-white">Original Content</h3>
-                    <textarea value={inputText} onChange={(e) => setInputText(e.target.value)} placeholder="Paste your content here to rewrite..." className="w-full h-[400px] card-glass px-5 py-4 text-sm text-white placeholder:text-[var(--foreground-subtle)] focus:outline-none resize-none" />
-                    <button onClick={handleGenerate} disabled={isGenerating || !inputText.trim()} className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 text-white font-semibold text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 hover:from-amber-500 hover:to-orange-500 transition-all shadow-lg shadow-amber-500/25">
+                    <textarea
+                        value={inputText}
+                        onChange={(e) => setInputText(e.target.value)}
+                        placeholder="Paste your content here to rewrite..."
+                        className="w-full h-[400px] card-glass px-5 py-4 text-sm text-white placeholder:text-[var(--foreground-subtle)] focus:outline-none focus:border-amber-500/50 resize-none custom-scrollbar"
+                    />
+                    <button
+                        onClick={() => handleGenerate(false)}
+                        disabled={isGenerating || !inputText.trim()}
+                        className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 text-white font-semibold text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 hover:from-amber-500 hover:to-orange-500 transition-all shadow-lg shadow-amber-500/25"
+                    >
                         {isGenerating ? <><RotateCcw className="w-4 h-4 animate-spin" /> Rewriting...</> : <><Wand2 className="w-4 h-4" /> Rewrite Content</>}
                     </button>
                 </motion.div>
 
-                {/* Output */}
-                <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} className="space-y-4">
-                    <div className="flex items-center justify-between">
-                        <h3 className="text-sm font-semibold text-white flex items-center gap-2"><Sparkles className="w-4 h-4 text-amber-400" /> Rewritten</h3>
+                {/* Output & Editor */}
+                <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} className="card-glass p-6 h-[500px] flex flex-col">
+                    <div className="flex items-center justify-between mb-4 shrink-0">
+                        <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                            <Sparkles className="w-4 h-4 text-amber-400" /> Rewritten Content
+                        </h3>
+                        {hasContent && editor && (
+                            <div className="flex gap-2 items-center">
+                                <button
+                                    onClick={() => setShowMagicEdit(!showMagicEdit)}
+                                    className={`flex items-center justify-center gap-2 px-3 py-2 shrink-0 rounded-xl text-sm font-medium transition-colors border ${showMagicEdit ? 'bg-amber-500/20 text-amber-400 border-amber-500/30' : 'bg-white/[0.03] text-[var(--foreground-muted)] hover:text-white hover:bg-white/[0.1] border-white/[0.05]'}`}
+                                    title="Magic Edit"
+                                >
+                                    <Wand2 className="w-4 h-4" />
+                                    <span className="hidden sm:inline">Magic Edit</span>
+                                </button>
+                                <div className="w-px h-6 bg-white/[0.1]" />
+                                <SaveDraftButton
+                                    workspaceId={activeWorkspace?.id}
+                                    title={`Rewrite: ${inputText.substring(0, 30)}...`}
+                                    content={editor.getHTML()}
+                                    type="rewriter"
+                                />
+                                <CopyButton text={editor.getText()} />
+                                <ExportMenu content={editor.getHTML()} targetRef={contentRef} filename="rewritten-content" />
+                            </div>
+                        )}
                     </div>
-                    <div className="card-glass p-5 min-h-[400px]">
-                        <AnimatePresence mode="wait">
-                            {isThinking ? <ThinkingLoader text="Rewriting your content" /> : generatedContent ? (
-                                <motion.div ref={contentRef} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-                                    <MarkdownRenderer content={generatedContent} />
-                                </motion.div>
-                            ) : (
-                                <div className="flex flex-col items-center justify-center h-80 text-center">
-                                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-500/20 to-orange-500/20 flex items-center justify-center mb-4 animate-float"><RefreshCw className="w-7 h-7 text-amber-400" /></div>
-                                    <p className="text-sm text-[var(--foreground-muted)]">Paste content and select a transformation</p>
+
+                    <AnimatePresence mode="wait">
+                        {isThinking ? (
+                            <ThinkingLoader text="Rewriting & optimizing content" />
+                        ) : hasContent ? (
+                            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex-1 flex flex-col min-h-0 relative">
+                                {/* Rich Text Editor Container */}
+                                <div className="flex-1 flex flex-col bg-white/[0.02] border border-white/[0.05] rounded-xl relative focus-within:border-amber-500/50 transition-colors min-h-0 overflow-hidden">
+                                    <MenuBar editor={editor} />
+                                    <div ref={contentRef} className="flex-1 px-5 pb-6 py-4 overflow-y-auto custom-scrollbar">
+                                        <EditorContent editor={editor} className="w-full min-h-full" />
+                                    </div>
                                 </div>
-                            )}
-                        </AnimatePresence>
-                    </div>
-                    {generatedContent && (
-                        <div className="flex gap-2">
-                            <CopyButton text={generatedContent} />
-                            <ExportMenu content={generatedContent} targetRef={contentRef} filename="rewritten-content" />
-                        </div>
-                    )}
+
+                                {/* Magic Edit Section Overlay */}
+                                <AnimatePresence>
+                                    {showMagicEdit && (
+                                        <motion.div
+                                            initial={{ opacity: 0, scale: 0.95, y: -10 }}
+                                            animate={{ opacity: 1, scale: 1, y: 0 }}
+                                            exit={{ opacity: 0, scale: 0.95, y: -10 }}
+                                            className="absolute top-0 left-0 z-50 w-full shadow-2xl rounded-2xl border border-amber-500/30 bg-[#0f172a] shadow-amber-500/10 p-5 mt-14"
+                                        >
+                                            <h4 className="text-sm font-medium text-amber-500 flex items-center gap-2 mb-4">
+                                                <Wand2 className="w-4 h-4" /> AI Magic Regeneration
+                                            </h4>
+                                            <textarea
+                                                value={magicPrompt}
+                                                onChange={(e) => setMagicPrompt(e.target.value)}
+                                                placeholder="e.g., Tone it down, make it a bit longer, add an example..."
+                                                className="w-full h-24 bg-white/[0.03] border border-white/[0.06] rounded-xl px-4 py-3 text-sm text-white placeholder:text-[var(--foreground-subtle)] focus:outline-none focus:border-amber-500/50 resize-none mb-4"
+                                            />
+                                            <div className="flex gap-3">
+                                                <button
+                                                    onClick={() => setShowMagicEdit(false)}
+                                                    className="flex-1 bg-white/[0.05] hover:bg-white/[0.1] text-white py-2.5 rounded-xl font-medium transition-colors"
+                                                >
+                                                    Cancel
+                                                </button>
+                                                <button
+                                                    onClick={() => handleGenerate(true)}
+                                                    disabled={isRegenerating || !magicPrompt.trim()}
+                                                    className="flex-1 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white flex items-center justify-center py-2.5 rounded-xl font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                                                >
+                                                    {isRegenerating ? (
+                                                        <><RotateCcw className="w-4 h-4 animate-spin mr-2" /> Regenerating...</>
+                                                    ) : (
+                                                        <><Sparkles className="w-4 h-4 mr-2" /> Apply Magic Edit</>
+                                                    )}
+                                                </button>
+                                            </div>
+                                        </motion.div>
+                                    )}
+                                </AnimatePresence>
+                            </motion.div>
+                        ) : (
+                            <div className="flex flex-col items-center justify-center flex-1 my-auto text-center py-20">
+                                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-500/20 to-orange-500/20 flex items-center justify-center mb-4 animate-float">
+                                    <Feather className="w-7 h-7 text-amber-400" />
+                                </div>
+                                <p className="text-sm text-[var(--foreground-muted)]">Paste your content to get started</p>
+                                <p className="text-xs text-[var(--foreground-subtle)] mt-1">AI rewrites content and loads safely into the editor workspace</p>
+                            </div>
+                        )}
+                    </AnimatePresence>
                 </motion.div>
             </div>
         </div>

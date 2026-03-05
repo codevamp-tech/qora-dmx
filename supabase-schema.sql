@@ -59,3 +59,31 @@ CREATE TRIGGER update_workspaces_updated_at
 BEFORE UPDATE ON public.workspaces
 FOR EACH ROW
 EXECUTE PROCEDURE update_updated_at_column();
+
+-- 3. Drafts Table
+CREATE TABLE IF NOT EXISTS public.drafts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    workspace_id UUID NOT NULL REFERENCES public.workspaces(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    type TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Enable RLS for drafts
+ALTER TABLE public.drafts ENABLE ROW LEVEL SECURITY;
+
+-- Create Policies for drafts (allow public for demo purposes, adjust as needed)
+CREATE POLICY "Allow public read access on drafts" ON public.drafts FOR SELECT USING (true);
+CREATE POLICY "Allow public insert access on drafts" ON public.drafts FOR INSERT WITH CHECK (true);
+CREATE POLICY "Allow public update access on drafts" ON public.drafts FOR UPDATE USING (true);
+CREATE POLICY "Allow public delete access on drafts" ON public.drafts FOR DELETE USING (true);
+
+-- Trigger for updated_at on drafts
+CREATE TRIGGER update_drafts_updated_at
+BEFORE UPDATE ON public.drafts
+FOR EACH ROW
+EXECUTE PROCEDURE update_updated_at_column();
+

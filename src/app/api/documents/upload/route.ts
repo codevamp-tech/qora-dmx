@@ -1,33 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase/client';
+import { getOrCreateFileSearchStore } from '@/lib/gemini/file-search-store';
 
 export const runtime = 'nodejs';
-
-async function getOrCreateFileSearchStore(ai: any, workspaceId: string): Promise<string> {
-    // Check if this workspace already has a File Search Store
-    const { data: ws } = await supabase
-        .from('workspaces')
-        .select('file_search_store_name')
-        .eq('id', workspaceId)
-        .single();
-
-    if (ws?.file_search_store_name) {
-        return ws.file_search_store_name;
-    }
-
-    // Create a new File Search Store for this workspace
-    const store = await ai.fileSearchStores.create({
-        config: { displayName: `workspace-${workspaceId}` }
-    });
-
-    // Persist the store name to Supabase
-    await supabase
-        .from('workspaces')
-        .update({ file_search_store_name: store.name })
-        .eq('id', workspaceId);
-
-    return store.name;
-}
 
 export async function POST(request: NextRequest) {
     try {

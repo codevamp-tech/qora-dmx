@@ -14,7 +14,7 @@ const contentModules = [
   { title: 'Social Media', description: 'Create posts for Facebook, Instagram, LinkedIn, Twitter & Reels', icon: Share2, href: '/content/social', gradient: 'from-pink-500/20 to-purple-500/20' },
   { title: 'Blog & SEO', description: 'Generate SEO-optimized blogs, FAQs, comparison articles & pillar pages', icon: FileText, href: '/content/blog', gradient: 'from-blue-500/20 to-cyan-500/20' },
   { title: 'Email Campaigns', description: 'Create drip campaigns, offers, nurture sequences & re-engagement emails', icon: Mail, href: '/content/email', gradient: 'from-green-500/20 to-emerald-500/20' },
-  { title: 'Landing Pages', description: 'Build lead gen, offer, webinar & product landing pages', icon: Globe, href: '/content/landing', gradient: 'from-violet-500/20 to-purple-500/20' },
+  { title: 'Website Landing Pages', description: 'Build lead gen, offer, webinar & product landing pages', icon: Globe, href: '/content/website-landing', gradient: 'from-violet-500/20 to-purple-500/20' },
   { title: 'Content Rewriter', description: 'Adjust tone, shorten, expand, simplify or make content persuasive', icon: RefreshCw, href: '/content/rewriter', gradient: 'from-amber-500/20 to-yellow-500/20' },
   { title: 'Content Calendar', description: 'Plan and schedule content across channels with AI suggestions', icon: Calendar, href: '/content/calendar', gradient: 'from-teal-500/20 to-green-500/20' },
   { title: 'Compliance Check', description: 'Scan content for medical, legal, and policy violations', icon: ShieldCheck, href: '/content/compliance', gradient: 'from-red-500/20 to-rose-500/20' },

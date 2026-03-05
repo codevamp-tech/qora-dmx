@@ -7,7 +7,10 @@ import { ThinkingLoader } from '@/components/ui/ThinkingLoader';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { MarkdownRenderer } from '@/components/ui/MarkdownRenderer';
 import { ExportMenu } from '@/components/ui/ExportMenu';
+import { SaveDraftButton } from '@/components/ui/SaveDraftButton';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
+import { useSearchParams } from 'next/navigation';
+import { useEffect } from 'react';
 
 export default function CompliancePage() {
     const { activeWorkspace } = useWorkspaceStore();
@@ -17,12 +20,38 @@ export default function CompliancePage() {
     const [generatedContent, setGeneratedContent] = useState('');
     const contentRef = useRef<HTMLDivElement>(null);
 
+    const searchParams = useSearchParams();
+    const draftId = searchParams.get('draftId');
+
+    useEffect(() => {
+        if (draftId && activeWorkspace && !generatedContent) {
+            const loadDraft = async () => {
+                try {
+                    const res = await fetch(`/api/drafts/${draftId}`);
+                    if (res.ok) {
+                        const data = await res.json();
+                        if (data.success && data.draft) {
+                            setInputText(data.draft.title.replace('Compliance Check: ', ''));
+                            setGeneratedContent(data.draft.content);
+                        }
+                    }
+                } catch (err) {
+                    console.error('Failed to load draft:', err);
+                }
+            };
+            loadDraft();
+        }
+    }, [draftId, activeWorkspace, generatedContent]);
+
     const handleCheck = useCallback(async () => {
         if (!inputText.trim()) return;
         setIsGenerating(true); setIsThinking(true); setGeneratedContent('');
         try {
-            const prompt = `Review the following marketing content for compliance issues in the ${activeWorkspace?.vertical || 'general'} vertical.\n\nContent:\n${inputText}\n\nCheck for:\n- Medical claims\n- Legal claims\n- Overpromising language\n- Policy violations\n- Brand inconsistency\n\nFor each issue found, provide:\n1. Flagged text\n2. Issue type\n3. Severity (Low/Medium/High)\n4. Explanation\n5. Suggested fix\n\nIf no issues found, state the content passes compliance review.`;
-            const response = await fetch('/api/ai/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt, workspaceId: activeWorkspace?.id }) });
+            const response = await fetch('/api/content/compliance', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text: inputText, workspaceData: activeWorkspace })
+            });
             setIsThinking(false);
             const reader = response.body?.getReader(); const decoder = new TextDecoder(); let fullText = '';
             if (reader) { while (true) { const { done, value } = await reader.read(); if (done) break; fullText += decoder.decode(value, { stream: true }); setGeneratedContent(fullText); } }
@@ -79,6 +108,12 @@ export default function CompliancePage() {
                     </div>
                     {generatedContent && (
                         <div className="flex gap-2">
+                            <SaveDraftButton
+                                workspaceId={activeWorkspace?.id}
+                                title={`Compliance Check: ${inputText.substring(0, 30)}...`}
+                                content={generatedContent}
+                                type="compliance"
+                            />
                             <CopyButton text={generatedContent} />
                             <ExportMenu content={generatedContent} targetRef={contentRef} filename="compliance-check" />
                         </div>

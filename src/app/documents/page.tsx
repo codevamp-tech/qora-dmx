@@ -166,7 +166,7 @@ export default function DocumentsPage() {
                     <FolderOpen className="w-4 h-4" /><span>Manage</span><ChevronRight className="w-3 h-3" /><span className="text-white">Documents</span>
                 </div>
                 <h1 className="text-2xl font-bold text-white">Knowledge Base</h1>
-                <p className="text-sm text-[var(--foreground-muted)]">Upload files or add URLs — powered by Google File Search & URL Context</p>
+                <p className="text-sm text-[var(--foreground-muted)]">Upload files or add URLs — all indexed into your workspace knowledge base</p>
             </motion.div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -194,7 +194,7 @@ export default function DocumentsPage() {
                         <LinkIcon className="w-5 h-5 text-purple-400" />
                         <h3 className="text-sm font-medium text-white">Add Website URL</h3>
                     </div>
-                    <p className="text-xs text-[var(--foreground-muted)] mb-2">Gemini fetches and reads the page live at query time via URL Context.</p>
+                    <p className="text-xs text-[var(--foreground-muted)] mb-2">Content is fetched and indexed into your File Search Store — no live fetching at query time.</p>
                     <div className="flex gap-2">
                         <input
                             type="url"
@@ -260,7 +260,7 @@ export default function DocumentsPage() {
                                     <p className="text-sm font-medium text-white truncate">{doc.name}</p>
                                     <div className="flex items-center gap-3 mt-1">
                                         <span className="text-xs text-[var(--foreground-subtle)]">
-                                            {doc.type === 'url' ? 'URL Context' : formatFileSize(doc.size)}
+                                            {doc.type === 'url' ? 'URL (Indexed)' : formatFileSize(doc.size)}
                                         </span>
                                         <span className="text-xs text-[var(--foreground-subtle)]">{format(new Date(doc.uploadedAt), 'MMM d, yyyy')}</span>
                                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium border ${categories.find(c => c.id === doc.category)?.color || ''}`}>

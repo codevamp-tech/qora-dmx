@@ -1,27 +1,55 @@
 'use client';
 
-import { Bell, Search, ChevronDown, Plus } from 'lucide-react';
+import { Bell, Search, ChevronDown, Plus, LogOut, User as UserIcon } from 'lucide-react';
 import { useWorkspaceStore } from '@/lib/store/workspace-store';
 import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRouter } from 'next/navigation';
+import { createClient } from '@/lib/supabase/browser';
+import { User } from '@supabase/supabase-js';
 
 export function Header() {
     const { activeWorkspace, workspaces, setActiveWorkspace } = useWorkspaceStore();
     const [showWorkspaceMenu, setShowWorkspaceMenu] = useState(false);
+    const [showUserMenu, setShowUserMenu] = useState(false);
     const [showSearch, setShowSearch] = useState(false);
+    const [user, setUser] = useState<User | null>(null);
     const menuRef = useRef<HTMLDivElement>(null);
+    const userMenuRef = useRef<HTMLDivElement>(null);
     const router = useRouter();
+    const supabase = createClient();
 
     useEffect(() => {
         function handleClickOutside(e: MouseEvent) {
             if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
                 setShowWorkspaceMenu(false);
             }
+            if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+                setShowUserMenu(false);
+            }
         }
         document.addEventListener('mousedown', handleClickOutside);
+
+        // Fetch User Data
+        supabase.auth.getUser().then(({ data: { user } }) => setUser(user));
+
         return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, []);
+    }, [supabase.auth]);
+
+    const handleLogout = async () => {
+        await supabase.auth.signOut();
+        router.push('/auth/login');
+        router.refresh();
+    };
+
+    const userInitials = user?.user_metadata?.full_name
+        ? user.user_metadata.full_name
+            .trim()
+            .split(/\s+/)
+            .map((name: string) => name[0])
+            .join('')
+            .toUpperCase()
+        : user?.email ? user.email.substring(0, 2).toUpperCase() : 'U';
 
     return (
         <header className="h-16 border-b border-white/[0.06] glass flex items-center justify-between px-6 sticky top-0 z-30">
@@ -53,14 +81,22 @@ export function Header() {
                             animate={{ opacity: 1, y: 0, scale: 1 }}
                             exit={{ opacity: 0, y: -8, scale: 0.95 }}
                             transition={{ duration: 0.15 }}
-                            className="absolute left-0 top-full mt-2 w-72 rounded-xl glass border border-white/[0.08] shadow-2xl overflow-hidden"
+                            style={{ '--glass-bg': 'rgba(17, 17, 24, 1.0)' } as React.CSSProperties}
+                            className="absolute left-0 top-full mt-2 w-72 rounded-xl
+             glass
+             border border-white/[0.08]
+             shadow-2xl overflow-hidden"
                         >
-                            <div className="p-2">
+                            <div className="p-2 ">
                                 {workspaces.map((ws) => (
                                     <button
                                         key={ws.id}
-                                        onClick={() => { setActiveWorkspace(ws); setShowWorkspaceMenu(false); }}
-                                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition-colors ${activeWorkspace?.id === ws.id
+                                        onClick={() => {
+                                            setActiveWorkspace(ws);
+                                            setShowWorkspaceMenu(false);
+                                            window.location.reload();
+                                        }}
+                                        className={`w-full flex items-center mb-1 gap-3 px-3 py-2.5 rounded-lg text-left transition-colors ${activeWorkspace?.id === ws.id
                                             ? 'bg-purple-500/15 border border-purple-500/20'
                                             : 'hover:bg-white/[0.05]'
                                             }`}
@@ -127,9 +163,47 @@ export function Header() {
                     <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-purple-500 rounded-full" />
                 </button>
 
-                {/* Avatar */}
-                <div className="w-9 h-9 rounded-full bg-gradient-to-br from-purple-500 to-cyan-500 flex items-center justify-center text-white text-sm font-bold cursor-pointer ml-1">
-                    A
+                {/* Avatar with Dropdown */}
+                <div className="relative" ref={userMenuRef}>
+                    <button
+                        onClick={() => setShowUserMenu(!showUserMenu)}
+                        className="w-9 h-9 rounded-full bg-gradient-to-br from-purple-500 to-cyan-500 flex items-center justify-center text-white text-sm font-bold ml-1 hover:opacity-90 transition-opacity focus:outline-none focus:ring-2 focus:ring-purple-500/50"
+                    >
+                        {userInitials}
+                    </button>
+
+                    <AnimatePresence>
+                        {showUserMenu && (
+                            <motion.div
+                                initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                                animate={{ opacity: 1, y: 0, scale: 1 }}
+                                exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                                transition={{ duration: 0.15 }}
+                                className="absolute right-0 top-full mt-2 w-56 rounded-xl glass border border-white/[0.08] shadow-2xl overflow-hidden"
+                            >
+                                <div className="p-4 border-b border-white/[0.06] bg-white/[0.02]">
+                                    <p className="text-sm font-medium text-white truncate">{user?.user_metadata?.full_name || 'User'}</p>
+                                    <p className="text-xs text-[var(--foreground-subtle)] truncate mt-0.5">{user?.email}</p>
+                                </div>
+                                <div className="p-2">
+                                    <button
+                                        onClick={() => { router.push('/settings'); setShowUserMenu(false); }}
+                                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-[var(--foreground-muted)] hover:text-white hover:bg-white/[0.05] transition-colors"
+                                    >
+                                        <UserIcon className="w-4 h-4" />
+                                        Profile Settings
+                                    </button>
+                                    <button
+                                        onClick={handleLogout}
+                                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-red-400 hover:text-red-300 hover:bg-red-500/10 transition-colors mt-1"
+                                    >
+                                        <LogOut className="w-4 h-4" />
+                                        Logout
+                                    </button>
+                                </div>
+                            </motion.div>
+                        )}
+                    </AnimatePresence>
                 </div>
             </div>
         </header>

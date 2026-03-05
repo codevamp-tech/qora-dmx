@@ -85,6 +85,7 @@ export default function ChatPage() {
                 body: JSON.stringify({
                     message: sentInput,
                     workspaceId: activeWorkspace?.id,
+                    workspaceData: activeWorkspace,
                     history,
                 }),
             });

@@ -1,7 +1,9 @@
 import { create } from 'zustand';
 import { Workspace, KnowledgeDocument, BrandConfig, VerticalType, DocumentCategory } from '@/types';
 import { generateId } from '@/lib/utils';
-import { supabase } from '@/lib/supabase/client';
+import { createClient } from '@/lib/supabase/browser';
+
+const supabase = createClient();
 
 interface WorkspaceState {
     workspaces: Workspace[];
@@ -68,9 +70,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         if (get().isInitialized) return;
 
         try {
+            const { data: { user } } = await supabase.auth.getUser();
+            if (!user) throw new Error('Not authenticated');
+
+            const { data: userData } = await supabase.from('users').select('workspaces').eq('id', user.id).single();
+            const workspaceIds = userData?.workspaces || [];
+
+            if (workspaceIds.length === 0) {
+                set({ workspaces: [], activeWorkspace: null, isInitialized: true });
+                return;
+            }
+
             const [wsResponse, docsResponse] = await Promise.all([
-                supabase.from('workspaces').select('*').order('created_at', { ascending: false }),
-                supabase.from('documents').select('*')
+                supabase.from('workspaces').select('*').in('id', workspaceIds).order('created_at', { ascending: false }),
+                supabase.from('documents').select('*').in('workspace_id', workspaceIds)
             ]);
 
             if (wsResponse.error) throw wsResponse.error;
@@ -81,9 +94,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
                 return mapWorkspaceFromDB(ws, wsDocs);
             });
 
+            let active = workspaces.length > 0 ? workspaces[0] : null;
+            if (typeof window !== 'undefined') {
+                const savedId = localStorage.getItem('qora-active-workspace-id');
+                if (savedId) {
+                    const found = workspaces.find(w => w.id === savedId);
+                    if (found) active = found;
+                }
+            }
+
             set({
                 workspaces,
-                activeWorkspace: workspaces.length > 0 ? workspaces[0] : null,
+                activeWorkspace: active,
                 isInitialized: true
             });
         } catch (error) {
@@ -92,7 +114,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         }
     },
 
-    setActiveWorkspace: (workspace) => set({ activeWorkspace: workspace }),
+    setActiveWorkspace: (workspace) => {
+        if (typeof window !== 'undefined') {
+            localStorage.setItem('qora-active-workspace-id', workspace.id);
+        }
+        set({ activeWorkspace: workspace });
+    },
 
     createWorkspace: async (data) => {
         const newWorkspace: Workspace = {
@@ -121,6 +148,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         if (error) {
             console.error('Failed to create workspace in Supabase:', error);
             throw new Error(error.message);
+        }
+
+        // Connect Workspace to Authenticated User
+        const { data: { user } } = await supabase.auth.getUser();
+        if (user) {
+            const { data: userData } = await supabase.from('users').select('workspaces').eq('id', user.id).single();
+            const existingWorkspaces = userData?.workspaces || [];
+            await supabase.from('users').update({
+                workspaces: [...existingWorkspaces, newWorkspace.id]
+            }).eq('id', user.id);
         }
 
         // Update local store after successful DB insert
@@ -170,9 +207,19 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     deleteWorkspace: (id) => {
         set((state) => {
             const filtered = state.workspaces.filter((w) => w.id !== id);
+            const nextActive = state.activeWorkspace?.id === id ? filtered[0] || null : state.activeWorkspace;
+
+            if (typeof window !== 'undefined') {
+                if (nextActive) {
+                    localStorage.setItem('qora-active-workspace-id', nextActive.id);
+                } else {
+                    localStorage.removeItem('qora-active-workspace-id');
+                }
+            }
+
             return {
                 workspaces: filtered,
-                activeWorkspace: state.activeWorkspace?.id === id ? filtered[0] || null : state.activeWorkspace,
+                activeWorkspace: nextActive,
             };
         });
 

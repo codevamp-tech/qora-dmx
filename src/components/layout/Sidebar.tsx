@@ -7,7 +7,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
     LayoutDashboard, Megaphone, Share2, FileText, Mail, Globe,
     RefreshCw, Calendar, ShieldCheck, MessageSquare, Image, FolderOpen,
-    Settings, ChevronLeft, ChevronRight, Sparkles, Zap,
+    Settings, ChevronLeft, ChevronRight, Sparkles, Zap, Archive
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -25,10 +25,12 @@ const navGroups = [
             { name: 'Social Media', href: '/content/social', icon: Share2 },
             { name: 'Blog & SEO', href: '/content/blog', icon: FileText },
             { name: 'Email Campaigns', href: '/content/email', icon: Mail },
-            { name: 'Landing Pages', href: '/content/landing', icon: Globe },
+            { name: 'Email Landing', href: '/content/email-landing', icon: Mail },
+            { name: 'Website Landing Pages', href: '/content/website-landing', icon: Globe },
             { name: 'Content Rewriter', href: '/content/rewriter', icon: RefreshCw },
             { name: 'Content Calendar', href: '/content/calendar', icon: Calendar },
             { name: 'Compliance Check', href: '/content/compliance', icon: ShieldCheck },
+            { name: 'Saved Drafts', href: '/content/drafts', icon: Archive },
         ],
     },
     {

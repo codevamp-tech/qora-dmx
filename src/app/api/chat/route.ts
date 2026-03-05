@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabase } from '@/lib/supabase/client';
 
 export const runtime = 'nodejs';
 
@@ -13,7 +12,7 @@ Your job is to answer questions using ONLY the provided documents and/or URLs.
 
 export async function POST(request: NextRequest) {
     try {
-        const { message, workspaceId, history = [] } = await request.json();
+        const { message, workspaceId, workspaceData, history = [] } = await request.json();
 
         if (!message || !workspaceId) {
             return NextResponse.json({ error: 'message and workspaceId are required' }, { status: 400 });
@@ -27,23 +26,14 @@ export async function POST(request: NextRequest) {
         const { GoogleGenAI } = await import('@google/genai');
         const ai = new GoogleGenAI({ apiKey });
 
-        // 1. Fetch the workspace's File Search Store name and all its documents
-        const [wsResult, docsResult] = await Promise.all([
-            supabase.from('workspaces').select('file_search_store_name').eq('id', workspaceId).single(),
-            supabase.from('documents').select('name, type, url, tags, status').eq('workspace_id', workspaceId).eq('status', 'indexed'),
-        ]);
+        // 1. Fetch the workspace's File Search Store name from client data
+        const fileSearchStoreName = workspaceData?.file_search_store_name ?? null;
 
-        const fileSearchStoreName = wsResult.data?.file_search_store_name ?? null;
-        const allDocs = docsResult.data ?? [];
-
-        const fileDocs = allDocs.filter((d) => d.type !== 'url');
-        const urlDocs = allDocs.filter((d) => d.type === 'url' && d.url);
-
-        // 2. Build tools array
+        // 2. Build tools — all documents (files AND URLs) are now indexed in the File Search Store,
+        //    so a single fileSearch call covers the entire workspace knowledge base.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const tools: any[] = [];
-
-        if (fileDocs.length > 0 && fileSearchStoreName) {
+        if (fileSearchStoreName) {
             tools.push({
                 fileSearch: {
                     fileSearchStoreNames: [fileSearchStoreName],
@@ -51,22 +41,9 @@ export async function POST(request: NextRequest) {
             });
         }
 
-        if (urlDocs.length > 0) {
-            tools.push({ urlContext: {} });
-        }
-
-        // 3. Build user message text — embed URL list so the model knows which pages to fetch
-        let userMessageText = message;
-        if (urlDocs.length > 0) {
-            const urlList = urlDocs.map((d) => d.url).join('\n');
-            userMessageText = `${message}\n\nKnowledge base URLs to use as context:\n${urlList}`;
-        }
-
-        // 4. Build multi-turn history contents
+        // 3. Build multi-turn history contents
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const contents: any[] = [];
-
-        // Add prior history (last 10 turns max to keep token count reasonable)
         const recentHistory = history.slice(-10);
         for (const msg of recentHistory) {
             contents.push({
@@ -74,14 +51,9 @@ export async function POST(request: NextRequest) {
                 parts: [{ text: msg.content }],
             });
         }
+        contents.push({ role: 'user', parts: [{ text: message }] });
 
-        // Add current user message
-        contents.push({
-            role: 'user',
-            parts: [{ text: userMessageText }],
-        });
-
-        // 5. Call Gemini with streaming — use gemini-2.5-flash for tool support
+        // 4. Single streaming call — no dual-tool workaround needed anymore
         const response = await ai.models.generateContentStream({
             model: 'gemini-2.5-flash',
             contents,
@@ -91,7 +63,7 @@ export async function POST(request: NextRequest) {
             },
         });
 
-        // 6. Stream text back to the client
+        // 5. Stream text back to the client
         const encoder = new TextEncoder();
         const stream = new ReadableStream({
             async start(controller) {
@@ -109,7 +81,6 @@ export async function POST(request: NextRequest) {
                     }
 
                     // If the model didn't include a [SOURCES] block, extract grounding metadata
-                    // from the last received chunk (where grounding data lives in streaming responses)
                     if (!fullText.includes('[SOURCES]') && lastChunk) {
                         const grounding = lastChunk?.candidates?.[0]?.groundingMetadata;
                         if (grounding) {
